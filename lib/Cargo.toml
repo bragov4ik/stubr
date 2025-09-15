@@ -48,7 +48,7 @@ thiserror = "1.0"
 rand_distr = "0.4"
 
 isahc = { version = "1.7", optional = true, default-features = false }
-reqwest = { version = "0.11", optional = true, default-features = false }
+reqwest = { version = "0.12", optional = true, default-features = false }
 
 json_value_merge = { version = "1.1", optional = true }
 actix-web = { version = "4.2", optional = true, default-features = false }
