@@ -1,7 +1,7 @@
 use std::str::FromStr;
 
 use actix_web::test::TestRequest;
-use http::Method as HttpMethod;
+use http_legacy::Method as HttpMethod;
 
 use super::super::mapping::req::StdRequest;
 
@@ -83,7 +83,7 @@ mod actix_req_mapping_tests {
     }
 
     mod url {
-        use http::uri::Scheme;
+        use http_legacy::uri::Scheme;
 
         use super::*;
 

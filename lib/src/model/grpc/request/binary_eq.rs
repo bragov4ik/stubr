@@ -3,6 +3,7 @@ use crate::wiremock::{Match, Request};
 use crate::model::request::body::{binary_eq::BinaryExactMatcher, BodyMatcherStub};
 use protobuf::reflect::MessageDescriptor;
 
+#[allow(unused)]
 pub struct GrpcBinaryExactBodyMatcher(BinaryExactMatcher, MessageDescriptor);
 
 impl GrpcBinaryExactBodyMatcher {

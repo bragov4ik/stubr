@@ -15,7 +15,9 @@ mod respond;
 mod response_template;
 mod verification;
 
+#[allow(unused)]
 pub use mock::{Match, Mock, MockBuilder, Times};
+#[allow(unused)]
 pub use mock_server::{MockGuard, MockServer, MockServerBuilder};
 pub use request::Request;
 pub use respond::Respond;

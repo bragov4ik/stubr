@@ -50,7 +50,7 @@ impl Match for GrpcSvcMatcher {
     }
 }
 
-pub(crate) fn parse_path(request: &Request) -> StubrResult<(GrpcMethod, GrpcSvc)> {
+pub(crate) fn parse_path(request: &'_ Request) -> StubrResult<(GrpcMethod<'_>, GrpcSvc<'_>)> {
     let mut paths = request.url.path_segments().ok_or(StubrError::InvalidGrpcRequest)?;
     let svc: GrpcSvc = paths.next().ok_or(StubrError::InvalidGrpcRequest)?.try_into()?;
     let method: GrpcMethod = paths.next().ok_or(StubrError::InvalidGrpcRequest)?.into();

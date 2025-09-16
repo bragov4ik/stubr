@@ -31,11 +31,11 @@ impl TryFrom<&RequestStub> for Request {
 
     fn try_from(stub: &RequestStub) -> StubrResult<Self> {
         let mut req = Request::new(Method::from(&stub.method), Url::try_from(stub)?);
-        if let Ok(headers) = Vec::<(String, String)>::try_from(&stub.headers) {
-            for (k, v) in headers {
-                req.append_header(k.as_str(), v.as_str())
-            }
+        let headers = Vec::<(String, String)>::from(&stub.headers);
+        for (k, v) in headers {
+            req.append_header(k.as_str(), v.as_str())
         }
+
         req.set_body(Vec::<u8>::from(stub));
         Ok(req)
     }

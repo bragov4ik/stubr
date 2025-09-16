@@ -9,7 +9,7 @@ use actix_web::{
 };
 use futures::executor::block_on;
 use futures_util::{future::ok, future::LocalBoxFuture, future::Ready, AsyncReadExt, TryStreamExt};
-use http::uri::Scheme;
+use http_legacy::uri::Scheme;
 use http_types::{
     headers::{HeaderName as HttpHeaderName, HeaderValue as HttpHeaderValue, HeaderValues as HttpHeaderValues},
     Method as HttpMethod, Request as HttpRequest, Response as HttpResponse, Url,
@@ -165,7 +165,7 @@ impl From<ActixServiceResponse> for RecordedResponsePair {
 mod http_tests {
     use actix_web::{test::TestRequest, HttpResponse as ActixResponse};
     use async_std::task::block_on;
-    use http::status::StatusCode as ActixStatus;
+    use http_legacy::status::StatusCode as ActixStatus;
     use itertools::Itertools;
 
     use super::*;

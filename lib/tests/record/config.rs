@@ -8,7 +8,7 @@ use crate::utils::*;
 #[tokio::test(flavor = "multi_thread")]
 #[stubr::mock("record/status/200.json")]
 async fn should_allow_custom_output() {
-    let output = tempdir().unwrap().into_path();
+    let output = tempdir().unwrap().keep();
     let cfg = RecordConfig {
         output: Some(output.clone()),
         except_request_headers: Some(relaxed_req_headers()),

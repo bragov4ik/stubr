@@ -81,7 +81,7 @@ impl RequestExt for Request {
         }
     }
 
-    fn headers(&self) -> Option<Headers> {
+    fn headers(&self) -> Option<Headers<'_>> {
         let headers = self
             .headers
             .iter()

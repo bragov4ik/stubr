@@ -289,7 +289,7 @@ impl ResponseTemplate {
     }
 
     /// Retrieve the response delay.
-    pub(crate) fn delay(&self) -> Option<std::borrow::Cow<Duration>> {
+    pub(crate) fn delay(&self) -> Option<std::borrow::Cow<'_, Duration>> {
         if let Some(delay) = self.delay.as_ref() {
             Some(std::borrow::Cow::Borrowed(delay))
         } else {
