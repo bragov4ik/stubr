@@ -90,6 +90,8 @@ pub use record::config::RecordConfig;
 pub use record::core::Record;
 #[cfg(feature = "record-actix")]
 pub use record::record_client::actix::{ActixRecord, ActixRecordMiddleware};
+#[cfg(feature = "record-reqwest")]
+pub use record::record_client::reqwest::ReqwestStubrRecordMiddleware;
 #[cfg(feature = "record-standalone")]
 pub use record::standalone::StubrRecord;
 pub use server::{config::Config, Stubr};

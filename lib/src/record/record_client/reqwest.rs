@@ -1,10 +1,12 @@
 use std::str::FromStr;
 
+use bytes::Bytes;
+use http::{HeaderMap, Method, StatusCode};
 use http_types::{
     headers::HeaderName as HttpHeaderName, headers::HeaderValue as HttpHeaderValue, headers::HeaderValues as HttpHeaderValues,
     Body as HttpBody, Method as HttpMethod, Request as HttpRequest, Response as HttpResponse, Url,
 };
-use reqwest::blocking::{Request, RequestBuilder as ReqwestRequestBuilder, Response};
+use reqwest::blocking::RequestBuilder as ReqwestRequestBuilder;
 
 use crate::model::JsonStub;
 
@@ -24,17 +26,41 @@ impl Record for ReqwestRequestBuilder {
     }
 }
 
-impl From<Request> for RecordedRequest {
-    fn from(req: Request) -> Self {
-        let method = HttpMethod::from_str(req.method().as_str()).unwrap_or(HttpMethod::Get);
-        let path = req.url().path();
-        let scheme = req.url().scheme();
-        let host = req.url().host_str().unwrap_or("localhost");
-        let queries = req.url().query().unwrap_or_default();
+#[derive(Default, Debug)]
+pub struct ReqwestStubrRecordMiddleware {
+    pub cfg: RecordConfig,
+}
+
+#[async_trait::async_trait]
+impl reqwest_middleware::Middleware for ReqwestStubrRecordMiddleware {
+    async fn handle(
+        &self, req: reqwest::Request, extensions: &mut http::Extensions, next: reqwest_middleware::Next<'_>,
+    ) -> reqwest_middleware::Result<reqwest::Response> {
+        let recorded_req = RecordedRequest::from(req.try_clone().unwrap());
+        let resp = next.run(req, extensions).await?;
+        let host = recorded_req.0.url().host_str().unwrap().to_string();
+        let (resp, recorded_resp) = RecordedResponse::from_async_reqwest(resp).await?;
+        let mut exchange = RecordedExchange(recorded_req, recorded_resp);
+
+        let stub = JsonStub::from((&mut exchange, &self.cfg));
+        let writer = StubWriter { stub };
+        writer.write(&host, self.cfg.output.as_ref()).unwrap();
+
+        Ok(resp)
+    }
+}
+
+impl RecordedRequest {
+    fn from_reqwest_fields(method: &Method, url: &Url, headers: &HeaderMap, body: Option<&[u8]>) -> Self {
+        let method = HttpMethod::from_str(method.as_str()).unwrap_or(HttpMethod::Get);
+        let path = url.path();
+        let scheme = url.scheme();
+        let host = url.host_str().unwrap_or("localhost");
+        let queries = url.query().unwrap_or_default();
         let mut url = Url::from_str(&format!("{scheme}://{host}{path}?{queries}")).unwrap();
-        url.set_port(req.url().port()).unwrap();
+        url.set_port(url.port()).unwrap();
         let mut http_req = HttpRequest::new(method, url.as_str());
-        req.headers()
+        headers
             .iter()
             .filter_map(|(k, v)| {
                 let k = HttpHeaderName::from_str(k.as_str()).ok();
@@ -50,19 +76,86 @@ impl From<Request> for RecordedRequest {
                 k.zip(v)
             })
             .for_each(|(k, v)| http_req.append_header(k, &v));
-        if let Some(body) = req.body() {
-            let body = body.as_bytes().unwrap_or_default();
+        if let Some(body) = body {
             http_req.set_body(HttpBody::from(body))
         }
         Self(http_req)
     }
 }
 
-impl From<Response> for RecordedResponse {
-    fn from(resp: Response) -> Self {
-        let status = resp.status().as_u16();
+impl From<reqwest::blocking::Request> for RecordedRequest {
+    fn from(req: reqwest::blocking::Request) -> Self {
+        RecordedRequest::from_reqwest_fields(
+            req.method(),
+            req.url(),
+            req.headers(),
+            req.body().map(|it| it.as_bytes().unwrap_or_default()),
+        )
+    }
+}
+
+impl From<reqwest::Request> for RecordedRequest {
+    fn from(req: reqwest::Request) -> Self {
+        RecordedRequest::from_reqwest_fields(
+            req.method(),
+            req.url(),
+            req.headers(),
+            req.body().map(|it| it.as_bytes().unwrap_or_default()),
+        )
+    }
+}
+
+async fn collect_body(body: reqwest::Body) -> Result<Bytes, reqwest::Error> {
+    // impl from `reqwest::Response::bytes()`
+    // allows to collect without consuming whole response (w/ parts)
+    use http_body_util::BodyExt;
+
+    BodyExt::collect(body).await.map(|buf| buf.to_bytes())
+}
+
+fn insert_response_url_extension(parts: &mut http::response::Parts, resp_url: Url) {
+    // while https://github.com/seanmonstar/reqwest/pull/2798 is not merged
+    // do this hack/fix manually
+    use reqwest::ResponseBuilderExt;
+
+    let extensions_with_response_url = http::response::Builder::new()
+        .url(resp_url)
+        .extensions_ref()
+        .expect("New builder + infallible operation")
+        .clone();
+    parts.extensions.extend(extensions_with_response_url);
+}
+
+async fn clone_reqwest_response(resp: reqwest::Response) -> Result<(reqwest::Response, reqwest::Response), reqwest::Error> {
+    let resp_url = resp.url().clone();
+    let resp = http::Response::<reqwest::Body>::from(resp);
+    let (mut parts, body) = resp.into_parts();
+    // prevent losing response url while executing `reqwest::Response::from`
+    insert_response_url_extension(&mut parts, resp_url);
+    let b: Bytes = collect_body(body).await?;
+    let reqwest_1 = reqwest::Response::from(http::Response::from_parts(parts.clone(), b.clone()));
+    let reqwest_2 = reqwest::Response::from(http::Response::from_parts(parts, b));
+    Ok((reqwest_1, reqwest_2))
+}
+
+impl RecordedResponse {
+    pub async fn from_async_reqwest(resp: reqwest::Response) -> Result<(reqwest::Response, Self), reqwest::Error> {
+        let (resp, resp_clone) = clone_reqwest_response(resp).await?;
+
+        let status = resp_clone.status();
+        let headers = resp_clone.headers().clone();
+        let bytes = resp_clone.bytes().await.ok();
+
+        Ok((
+            resp,
+            RecordedResponse::from_reqwest_fields(status, &headers, bytes.as_ref().map(|b| b.as_ref())),
+        ))
+    }
+
+    fn from_reqwest_fields(status: StatusCode, headers: &HeaderMap, bytes: Option<&[u8]>) -> Self {
+        let status = status.as_u16();
         let mut http_resp = HttpResponse::new(status);
-        resp.headers()
+        headers
             .iter()
             .filter_map(|(k, v)| {
                 let k = HttpHeaderName::from_str(k.as_str()).ok();
@@ -78,10 +171,19 @@ impl From<Response> for RecordedResponse {
                 k.zip(v)
             })
             .for_each(|(k, v)| http_resp.append_header(k, &v));
-        if let Ok(body) = resp.bytes() {
-            http_resp.set_body(HttpBody::from(body.as_ref()));
+        if let Some(body) = bytes {
+            http_resp.set_body(HttpBody::from(body));
         }
         Self(http_resp)
+    }
+}
+
+impl From<reqwest::blocking::Response> for RecordedResponse {
+    fn from(resp: reqwest::blocking::Response) -> Self {
+        let status = resp.status();
+        let headers = resp.headers().clone();
+        let bytes = resp.bytes().ok();
+        RecordedResponse::from_reqwest_fields(status, &headers, bytes.as_ref().map(|b| b.as_ref()))
     }
 }
 
@@ -399,6 +501,7 @@ mod http_tests {
     mod status {
         use http::response::Builder;
         use http_types::StatusCode;
+        use reqwest::blocking::Response;
 
         use super::*;
 
@@ -436,6 +539,7 @@ mod http_tests {
     mod resp_headers {
         use http::response::Builder;
         use itertools::Itertools;
+        use reqwest::blocking::Response;
 
         use super::*;
 
@@ -486,6 +590,7 @@ mod http_tests {
     mod resp_body {
         use async_std::task::block_on;
         use http::response::Builder;
+        use reqwest::blocking::Response;
         use serde_json::{json, Value};
 
         use super::*;
